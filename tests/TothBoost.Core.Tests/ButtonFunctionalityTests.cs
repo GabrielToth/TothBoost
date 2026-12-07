@@ -81,6 +81,30 @@ namespace TothBoost.Core.Tests
         }
 
         [Fact]
+        public void ProcessTab_Space_ChecksAllSelectedRows()
+        {
+            RunOnSta(win =>
+            {
+                var grid = win.FindName("GridProcesses") as DataGrid;
+                Assert.NotNull(grid);
+
+                var first = new ProcRow(new ProcessInfo { Pid = 100, Name = "test1", Protected = false });
+                var second = new ProcRow(new ProcessInfo { Pid = 101, Name = "test2", Protected = false });
+                var third = new ProcRow(new ProcessInfo { Pid = 102, Name = "test3", Protected = false });
+                grid.ItemsSource = new List<ProcRow> { first, second, third };
+                grid.SelectedItems.Add(first);
+                grid.SelectedItems.Add(second);
+                grid.SelectedItems.Add(third);
+
+                win.ToggleRowSelectionCheck(grid);
+
+                Assert.True(first.IsChecked);
+                Assert.True(second.IsChecked);
+                Assert.True(third.IsChecked);
+            });
+        }
+
+        [Fact]
         public void StartupTab_SelectAll_TogglesAllStartupCheckboxes()
         {
             RunOnSta(win =>

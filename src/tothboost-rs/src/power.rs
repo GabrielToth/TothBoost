@@ -1,8 +1,13 @@
+#![allow(dead_code)]
+use crate::util::to_wide;
 use std::path::Path;
+use std::os::windows::process::CommandExt;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::ProcessStatus::*;
 use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Processes that must never be terminated by TothBoost, regardless of the
 /// user's confirmation. Killing these can bugcheck or log the user out.
@@ -44,9 +49,99 @@ pub fn own_process_name() -> String {
         .unwrap_or_else(|| "tothboost.exe".to_string())
 }
 
+
 pub struct ProcessController;
 
 impl ProcessController {
+    /// Kills a process. Refuses protected system processes.
+    pub fn kill_process(pid: u32) -> std::result::Result<(), String> {
+        if pid < 100 {
+            return Err("Cannot kill core system process (PID < 100)".into());
+        }
+
+        unsafe {
+            let handle = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_INFORMATION, FALSE, pid)
+                .map_err(|e| format!("OpenProcess({}) failed: {}", pid, e))?;
+
+            let res = TerminateProcess(handle, 1);
+            let _ = CloseHandle(handle);
+
+            if res.is_ok() {
+                Ok(())
+            } else {
+                Err(format!("TerminateProcess({}) failed", pid))
+            }
+        }
+    }
+
+    /// Restarts a process by killing it (when allowed) and relaunching its executable.
+    pub fn restart_process(pid: u32, path: &str, protected: bool) -> std::result::Result<(), String> {
+        if protected {
+            return Err("Protected Windows process - restart refused.".into());
+        }
+        if path.is_empty() {
+            return Err("Executable path unavailable to restart.".into());
+        }
+        let _ = Self::kill_process(pid);
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        let file = to_wide(path);
+        unsafe {
+            let result = ShellExecuteW(
+                HWND::default(),
+                w!("open"),
+                PCWSTR(file.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            );
+            if result.0 as usize > 32 {
+                Ok(())
+            } else {
+                Err(format!("Failed to relaunch {}", path))
+            }
+        }
+    }
+
+    pub fn launch(path: &str) -> std::result::Result<(), String> {
+        let file = to_wide(path);
+        unsafe {
+            let result = ShellExecuteW(
+                HWND::default(),
+                w!("open"),
+                PCWSTR(file.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            );
+            if result.0 as usize > 32 {
+                Ok(())
+            } else {
+                Err(format!("Failed to launch {}", path))
+            }
+        }
+    }
+
+    /// Runs `powercfg` to switch the active power plan (kept for parity with the C# engine).
+    pub fn set_power_plan(guid: &str) -> std::result::Result<(), String> {
+        let (exit, output) = {
+            let mut cmd = std::process::Command::new("powercfg.exe");
+            cmd.args(["-setactive", guid])
+                .creation_flags(crate::util::CREATE_NO_WINDOW);
+            match cmd.output() {
+                Ok(out) => (
+                    out.status.code().unwrap_or(-1),
+                    String::from_utf8_lossy(&out.stdout).to_string(),
+                ),
+                Err(err) => (-1, err.to_string()),
+            }
+        };
+        if exit == 0 {
+            Ok(())
+        } else {
+            Err(format!("powercfg failed: {}", output.trim()))
+        }
+    }
+
     /// Enumerates (pid, image name) pairs using the ToolHelp-free PSAPI API.
     /// Each OpenProcess is closed immediately so the footprint stays tiny.
     pub fn enumerate() -> Vec<(u32, String)> {
@@ -206,96 +301,13 @@ pub unsafe fn process_path(pid: u32) -> String {
     }
 }
 
+
 /// Runs a Windows command without flashing a console window and returns stdout.
 pub fn run_hidden(program: &str, args: &[&str]) -> std::result::Result<String, String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-    let output = std::process::Command::new(program)
-        .args(args)
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| format!("{} could not start: {}", program, e))?;
-
-    if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).to_string())
+    let (exit, output) = crate::util::run_command(program, args);
+    if exit == 0 {
+        Ok(output)
     } else {
-        let err = String::from_utf8_lossy(&output.stderr).to_string();
-        Err(format!(
-            "{} exited with {}: {}",
-            program,
-            output.status.code().unwrap_or(-1),
-            err.trim()
-        ))
+        Err(format!("{} exited with {}: {}", program, exit, output.trim()))
     }
-}
-
-/// Flushes the Windows DNS resolver cache.
-pub fn flush_dns() -> std::result::Result<(), String> {
-    run_hidden("ipconfig.exe", &["/flushdns"]).map(|_| ())
-}
-
-/// Deletes junk from well-known cache locations. Locked files are skipped.
-/// Returns (files removed, bytes freed, errors).
-pub fn clean_junk() -> (usize, u64, Vec<String>) {
-    let mut targets: Vec<std::path::PathBuf> = Vec::new();
-    if let Ok(temp) = std::env::var("TEMP") {
-        targets.push(temp.into());
-    }
-    if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        targets.push(Path::new(&local).join("D3DSCache"));
-        targets.push(Path::new(&local).join("Microsoft\\Windows\\INetCache"));
-    }
-    targets.push(Path::new("C:\\Windows\\Temp").to_path_buf());
-    targets.push(Path::new("C:\\Windows\\Prefetch").to_path_buf());
-    targets.push(Path::new("C:\\Windows\\SoftwareDistribution\\Download").to_path_buf());
-
-    let mut files = 0usize;
-    let mut bytes = 0u64;
-    let mut errors = Vec::new();
-
-    for target in targets {
-        if !target.exists() {
-            continue;
-        }
-        clean_dir(&target, &mut files, &mut bytes, &mut errors, 0);
-    }
-
-    (files, bytes, errors)
-}
-
-fn clean_dir(
-    dir: &Path,
-    files: &mut usize,
-    bytes: &mut u64,
-    errors: &mut Vec<String>,
-    depth: u32,
-) {
-    if depth > 8 {
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Ok(meta) = entry.metadata() else { continue };
-        if meta.is_dir() {
-            clean_dir(&path, files, bytes, errors, depth + 1);
-            let _ = std::fs::remove_dir(&path);
-        } else if std::fs::remove_file(&path).is_ok() {
-            *files += 1;
-            *bytes += meta.len();
-        } else if errors.len() < 20 {
-            errors.push(format!("locked: {}", path.display()));
-        }
-    }
-}
-
-#[cfg(test)]
-pub fn os_name_from_path(path: &str) -> String {
-    Path::new(path)
-        .file_name()
-        .map(|n| n.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default()
 }

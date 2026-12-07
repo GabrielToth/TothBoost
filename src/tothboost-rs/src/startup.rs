@@ -133,6 +133,7 @@ impl StartupManager {
                     command,
                     file_path: String::new(),
                     is_enabled: enabled,
+                    disabled_by_tothboost: false,
                 });
             }
         }
@@ -160,6 +161,7 @@ impl StartupManager {
                 command: "Disabled in Windows startup".to_string(),
                 file_path: String::new(),
                 is_enabled: false,
+                disabled_by_tothboost: false,
             });
         }
 
@@ -191,6 +193,7 @@ impl StartupManager {
                         command: path.to_string_lossy().to_string(),
                         file_path: path.to_string_lossy().to_string(),
                         is_enabled: true,
+                        disabled_by_tothboost: false,
                     });
                 }
             }
@@ -223,6 +226,7 @@ impl StartupManager {
                 command: entry.command,
                 file_path: entry.file_path,
                 is_enabled: false,
+                disabled_by_tothboost: false,
             });
         }
 
@@ -283,6 +287,7 @@ impl StartupManager {
                 },
                 file_path: String::new(),
                 is_enabled: enabled,
+                disabled_by_tothboost: false,
             });
         }
         items
@@ -711,6 +716,24 @@ impl StartupManager {
             let _ = RegCloseKey(key);
             set.ok()
                 .map_err(|e| format!("Cannot restore '{}': {}", name, e))
+        }
+    }
+}
+
+/// Compatibility shim used by engine/snapshot/UI/tests: the underlying
+/// implementation lives in [`StartupManager`].
+pub struct StartupScanner;
+
+impl StartupScanner {
+    pub fn scan_all() -> Vec<StartupItem> {
+        StartupManager::scan_all()
+    }
+
+    pub fn set_disabled(item: &StartupItem, disabled: bool) -> Result<(), String> {
+        if disabled {
+            StartupManager::disable(item)
+        } else {
+            StartupManager::enable(item)
         }
     }
 }

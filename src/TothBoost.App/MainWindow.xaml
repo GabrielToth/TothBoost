@@ -63,7 +63,7 @@
                     </Border>
 
                     <TextBlock x:Name="ProcViewHeader" DockPanel.Dock="Top" Text="USER PROCESSES — Safe to terminate or restart" FontSize="12.5" FontWeight="Bold" Foreground="{StaticResource Accent}" Margin="0,2,0,6"/>
-                    <DataGrid x:Name="GridProcesses" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" CanUserSortColumns="True" CanUserReorderColumns="True" CanUserResizeColumns="True" EnableRowVirtualization="True" EnableColumnVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" PreviewMouseWheel="DataGrid_PreviewMouseWheel">
+                    <DataGrid x:Name="GridProcesses" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" CanUserSortColumns="True" CanUserReorderColumns="True" CanUserResizeColumns="True" EnableRowVirtualization="True" EnableColumnVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" PreviewMouseWheel="DataGrid_PreviewMouseWheel" PreviewKeyDown="DataGrid_PreviewKeyDown">
                                 <DataGrid.Columns>
                                     <DataGridTemplateColumn Header="Actions" Width="150" CanUserSort="False" CanUserResize="False">
                                         <DataGridTemplateColumn.CellTemplate>
@@ -88,7 +88,7 @@
                                     <DataGridTemplateColumn Width="36" CanUserSort="False" CanUserResize="False">
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate>
-                                                <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" IsEnabled="{Binding IsProtected, Converter={StaticResource InverseBool}}"/>
+                                                <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" IsEnabled="{Binding IsProtected, Converter={StaticResource InverseBool}}" PreviewKeyDown="RowCheckBox_PreviewKeyDown"/>
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
@@ -130,7 +130,7 @@
                         </WrapPanel>
                     </Border>
 
-                    <DataGrid x:Name="GridStartups" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" CanUserSortColumns="True" CanUserReorderColumns="True">
+                    <DataGrid x:Name="GridStartups" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" CanUserSortColumns="True" CanUserReorderColumns="True" PreviewKeyDown="DataGrid_PreviewKeyDown">
                         <DataGrid.Columns>
                             <DataGridTemplateColumn Header="State" Width="110" CanUserSort="False">
                                 <DataGridTemplateColumn.CellTemplate>
@@ -142,7 +142,7 @@
                             <DataGridTemplateColumn Width="36" CanUserSort="False" CanUserResize="False">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center"/>
+                                        <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" PreviewKeyDown="RowCheckBox_PreviewKeyDown"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
@@ -180,7 +180,7 @@
                         </WrapPanel>
                     </Border>
 
-                    <DataGrid x:Name="GridServices" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" CanUserSortColumns="True" CanUserReorderColumns="True">
+                    <DataGrid x:Name="GridServices" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" CanUserSortColumns="True" CanUserReorderColumns="True" PreviewKeyDown="DataGrid_PreviewKeyDown">
                         <DataGrid.Columns>
                             <DataGridTemplateColumn Header="State" Width="110" CanUserSort="False">
                                 <DataGridTemplateColumn.CellTemplate>
@@ -192,7 +192,7 @@
                             <DataGridTemplateColumn Width="36" CanUserSort="False" CanUserResize="False">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" IsEnabled="{Binding CanTouch}"/>
+                                        <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" IsEnabled="{Binding CanTouch}" PreviewKeyDown="RowCheckBox_PreviewKeyDown"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
@@ -224,7 +224,7 @@
                         </WrapPanel>
                     </Border>
 
-                    <DataGrid x:Name="GridTasks" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" CanUserSortColumns="True" CanUserReorderColumns="True">
+                    <DataGrid x:Name="GridTasks" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" CanUserSortColumns="True" CanUserReorderColumns="True" PreviewKeyDown="DataGrid_PreviewKeyDown">
                         <DataGrid.Columns>
                             <DataGridTemplateColumn Header="State" Width="110" CanUserSort="False">
                                 <DataGridTemplateColumn.CellTemplate>
@@ -236,7 +236,7 @@
                             <DataGridTemplateColumn Width="36" CanUserSort="False" CanUserResize="False">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center"/>
+                                        <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" PreviewKeyDown="RowCheckBox_PreviewKeyDown"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>

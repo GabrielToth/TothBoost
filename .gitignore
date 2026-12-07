@@ -7,5 +7,6 @@ obj/
 publish/
 TestResults/
 dist/
+target/
 src/tothboost-rs/target/
 src/tothboost-rs/target-win7/

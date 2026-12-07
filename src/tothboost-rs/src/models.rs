@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -12,7 +13,7 @@ pub enum RiskLevel {
 impl RiskLevel {
     pub fn label(&self) -> &'static str {
         match self {
-            Self::Protected => "CRITICAL — Protected",
+            Self::Protected => "CRITICAL - Protected",
             Self::Warning => "Caution",
             Self::Recommended => "Recommended for Gaming",
             Self::Optional => "Optional",
@@ -20,14 +21,13 @@ impl RiskLevel {
         }
     }
 
-    #[allow(dead_code)]
-    pub fn short(&self) -> &'static str {
-        match self {
-            Self::Protected => "PROTECTED",
-            Self::Warning => "CAUTION",
-            Self::Recommended => "GAMING",
-            Self::Optional => "OPTIONAL",
-            Self::Info => "INFO",
+    pub fn from_str(value: &str) -> Self {
+        match value.to_lowercase().as_str() {
+            "protected" | "critico" | "crítico" => Self::Protected,
+            "warn" | "warning" | "cautela" => Self::Warning,
+            "recommended" | "recomendado" => Self::Recommended,
+            "optional" | "opcional" => Self::Optional,
+            _ => Self::Info,
         }
     }
 }
@@ -36,10 +36,22 @@ impl RiskLevel {
 pub struct ProcessItem {
     pub pid: u32,
     pub name: String,
+    pub memory_mb: u64,
+    pub cpu_percent: f32,
+    pub io_read_kbs: f32,
+    pub io_write_kbs: f32,
     pub path: String,
-    pub memory_bytes: u64,
     pub is_protected: bool,
-    pub is_blocked: bool,
+}
+
+impl ProcessItem {
+    pub fn protection_label(&self) -> &'static str {
+        if self.is_protected {
+            "PROTECTED"
+        } else {
+            "Allowed"
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -47,18 +59,26 @@ pub struct ServiceItem {
     pub name: String,
     pub display_name: String,
     pub description: String,
-    pub start_type: u32, // 0=Boot 1=System 2=Auto 3=Manual 4=Disabled
-    pub status: String,  // Running / Stopped / Paused ...
+    pub image_path: String,
+    pub start_type: u32,
+    pub status: String,
     pub risk: RiskLevel,
+    pub risk_reason: String,
+    pub category: String,
+    pub is_driver: bool,
     pub is_protected: bool,
-    pub process_id: u32,
 }
 
 impl ServiceItem {
+    /// On = enabled (has a startup type other than Disabled).
+    pub fn is_on(&self) -> bool {
+        self.start_type != 4
+    }
+
     pub fn start_label(&self) -> &'static str {
         match self.start_type {
-            0 => "Boot",
-            1 => "System",
+            0 => "Boot Start",
+            1 => "System Start",
             2 => "Automatic",
             3 => "Manual",
             4 => "Disabled",
@@ -66,7 +86,6 @@ impl ServiceItem {
         }
     }
 
-    #[allow(dead_code)]
     pub fn is_running(&self) -> bool {
         self.status == "Running"
     }
@@ -78,178 +97,6 @@ pub enum StartupKind {
     File,
     /// Logon or boot scheduled task. Disable uses `schtasks /Change /Disable`.
     ScheduledTask,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub enum StartupClassification {
-    /// Critical Windows OS components required for stable boot, logon, or core services.
-    /// Disabling causes system instability or boot failure.
-    SystemCritical,
-    /// System component that is safe and recommended to disable for gaming/performance
-    /// (e.g. telemetry, crash reporting, background CEIP, security tray icon).
-    SystemSuggested,
-    /// System component that is optional and safe to disable (e.g. language sync, diagnostics).
-    SystemSafe,
-    /// Hardware/OEM driver utility (e.g. Realtek, NVIDIA, AMD, Intel audio/GPU utilities).
-    DriverCaution,
-    /// Third-party background apps recommended to disable for faster boot (launchers, updaters).
-    UserSuggested,
-    /// Standard user-installed application (safe to disable if desired).
-    UserApp,
-}
-
-impl StartupClassification {
-    pub fn label(&self) -> &'static str {
-        match self {
-            Self::SystemCritical => "System (Critical)",
-            Self::SystemSuggested => "System (Suggested)",
-            Self::SystemSafe => "System (Safe)",
-            Self::DriverCaution => "Driver (Caution)",
-            Self::UserSuggested => "User (Suggested)",
-            Self::UserApp => "User App",
-        }
-    }
-
-    pub fn is_suggested(&self) -> bool {
-        matches!(self, Self::SystemSuggested | Self::UserSuggested)
-    }
-
-    #[allow(dead_code)]
-    pub fn is_critical(&self) -> bool {
-        matches!(self, Self::SystemCritical)
-    }
-}
-
-pub fn classify_startup(item: &StartupItem) -> StartupClassification {
-    let name_lower = item.name.to_ascii_lowercase();
-    let cmd_lower = item.command.to_ascii_lowercase();
-    let key_lower = item.key_path.to_ascii_lowercase();
-
-    // 1. Critical Windows System Components
-    // Tasks or Run entries that can break boot, logon, Text Services, or drive storage.
-    if name_lower.contains("cachetask")
-        || key_lower.contains("wininet\\cachetask")
-        || name_lower.contains("msctfmonitor")
-        || key_lower.contains("textservicesframework\\msctfmonitor")
-        || key_lower.contains("autochk\\proxy")
-        || key_lower.contains("spaceport")
-        || key_lower.contains("softwareprotectionplatform")
-        || key_lower.contains("data integrity scan")
-        || name_lower.contains("verifiedpublishercertstorecheck")
-        || cmd_lower.contains("userinit.exe")
-        || cmd_lower.contains("winlogon.exe")
-        || cmd_lower.contains("smss.exe")
-        || cmd_lower.contains("csrss.exe")
-        || cmd_lower.contains("lsass.exe")
-    {
-        return StartupClassification::SystemCritical;
-    }
-
-    // 2. System Suggested (Safe and recommended to disable for gaming/performance)
-    // Non-essential system background tasks: telemetry, error reporting, tray icons, provisioning.
-    if name_lower.contains("securityhealth")
-        || cmd_lower.contains("securityhealthsystray")
-        || name_lower.contains("queuereporting")
-        || key_lower.contains("windows error reporting")
-        || cmd_lower.contains("wermgr.exe")
-        || name_lower.contains("device user")
-        || cmd_lower.contains("devicecensus.exe")
-        || name_lower.contains("clipesuconsumer")
-        || cmd_lower.contains("clipesuconsumer.exe")
-        || key_lower.contains("exploitguard")
-        || key_lower.contains("autopilot")
-        || (key_lower.starts_with('\\') && key_lower.contains("provisioning"))
-        || cmd_lower.contains("provtool.exe")
-        || (key_lower.starts_with('\\') && key_lower.contains("workplace join"))
-        || cmd_lower.contains("dsregcmd.exe")
-        || key_lower.contains("appxdeploymentclient")
-        || key_lower.contains("active directory rights management")
-        || name_lower.contains("ceip")
-        || key_lower.contains("customer experience improvement program")
-        || name_lower.contains("onedrive")
-        || cmd_lower.contains("onedrive.exe")
-        || key_lower.contains("onedrive")
-        || name_lower.contains("cortana")
-        || name_lower.contains("edgeupdate")
-        || cmd_lower.contains("microsoftedgeupdate")
-    {
-        return StartupClassification::SystemSuggested;
-    }
-
-    // 3. Hardware / Driver (Caution)
-    if name_lower.contains("realtek")
-        || cmd_lower.contains("rtkauduservice")
-        || cmd_lower.contains("ravcpl")
-        || name_lower.contains("nvidia")
-        || cmd_lower.contains("nvbackend")
-        || cmd_lower.contains("nvcontainer")
-        || cmd_lower.contains("shadowplay")
-        || name_lower.contains("amd")
-        || name_lower.contains("radeon")
-        || cmd_lower.contains("amdrsserv")
-        || name_lower.contains("intel")
-        || cmd_lower.contains("igfx")
-        || name_lower.contains("synaptics")
-        || name_lower.contains("logitech")
-        || cmd_lower.contains("lghub")
-        || name_lower.contains("razer")
-        || cmd_lower.contains("synapse")
-        || name_lower.contains("corsair")
-        || cmd_lower.contains("icue")
-        || name_lower.contains("asus")
-        || cmd_lower.contains("armoury")
-        || name_lower.contains("alienware")
-    {
-        return StartupClassification::DriverCaution;
-    }
-
-    // 4. User Suggested (Heavy launchers, downloaders, chat apps that slow down boot)
-    if name_lower.contains("steam")
-        || cmd_lower.contains("steam.exe")
-        || name_lower.contains("epic")
-        || cmd_lower.contains("epicgames")
-        || name_lower.contains("discord")
-        || cmd_lower.contains("discord.exe")
-        || name_lower.contains("spotify")
-        || cmd_lower.contains("spotify.exe")
-        || name_lower.contains("skype")
-        || name_lower.contains("telegram")
-        || name_lower.contains("whatsapp")
-        || name_lower.contains("slack")
-        || name_lower.contains("teams")
-        || name_lower.contains("torrent")
-        || cmd_lower.contains("torrent")
-        || name_lower.contains("googleupdate")
-        || cmd_lower.contains("googleupdate")
-        || name_lower.contains("adobe")
-        || cmd_lower.contains("acrotray")
-        || name_lower.contains("ccleaner")
-        || name_lower.contains("pm2")
-        || cmd_lower.contains("pm2")
-        || name_lower.contains("battle.net")
-        || name_lower.contains("riot")
-        || name_lower.contains("origin")
-    {
-        return StartupClassification::UserSuggested;
-    }
-
-    // 5. Other System tasks under \Microsoft\Windows (only for scheduled tasks starting with \)
-    if (key_lower.starts_with("\\microsoft\\windows") || (item.kind == StartupKind::ScheduledTask && key_lower.contains("microsoft\\windows")))
-        || cmd_lower.contains("system32\\rundll32.exe")
-        || name_lower.contains("calibration loader")
-        || name_lower.contains("synchronize language")
-        || name_lower.contains("languagecomponents")
-        || name_lower.contains("diskdiagnostic")
-        || name_lower.contains("usertask")
-        || name_lower.contains("work folders")
-        || name_lower.contains("offline files")
-        || name_lower.contains("systemsoundsservice")
-    {
-        return StartupClassification::SystemSafe;
-    }
-
-    // 6. General user app
-    StartupClassification::UserApp
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -265,15 +112,44 @@ pub struct StartupItem {
     /// Absolute file path for Startup-folder entries.
     pub file_path: String,
     pub is_enabled: bool,
+    /// True when the entry is held in TothBoost's reversible quarantine.
+    #[serde(default)]
+    pub disabled_by_tothboost: bool,
 }
 
 impl StartupItem {
-    pub fn classification(&self) -> StartupClassification {
-        classify_startup(self)
+    /// UI-facing enabled flag: `is_enabled` reflects the live Windows state,
+    /// while `disabled_by_tothboost` marks entries held in TothBoost quarantine.
+    pub fn is_on(&self) -> bool {
+        self.is_enabled && !self.disabled_by_tothboost
     }
 
-    pub fn is_suggested(&self) -> bool {
-        self.classification().is_suggested()
+    pub fn status_label(&self) -> &'static str {
+        if self.disabled_by_tothboost {
+            "Disabled (Quarantine)"
+        } else if !self.is_enabled {
+            "Disabled"
+        } else {
+            "Active"
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScheduledTaskItem {
+    pub full_path: String,
+    pub name: String,
+    pub author: String,
+    pub is_enabled: bool,
+}
+
+impl ScheduledTaskItem {
+    pub fn state_label(&self) -> &'static str {
+        if self.is_enabled {
+            "Enabled"
+        } else {
+            "Disabled"
+        }
     }
 }
 
@@ -284,15 +160,6 @@ pub struct TweakItem {
     pub description: String,
     pub category: String,
     pub is_applied: bool,
-}
-
-#[allow(dead_code)]
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ScheduledTaskItem {
-    pub full_path: String,
-    pub name: String,
-    pub author: String,
-    pub is_enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -311,27 +178,102 @@ impl ActionReport {
         } else {
             self.error_count += 1;
         }
-        self.messages.push(format!(
-            "[{}] {} - {}: {}",
-            if success { "OK" } else { "FAIL" },
-            target,
-            action,
-            details
-        ));
+        if details.is_empty() {
+            self.messages.push(format!(
+                "[{}] {} - {}",
+                if success { "OK" } else { "FAIL" },
+                target,
+                action
+            ));
+        } else {
+            self.messages.push(format!(
+                "[{}] {} - {}: {}",
+                if success { "OK" } else { "FAIL" },
+                target,
+                action,
+                details
+            ));
+        }
     }
 
-    pub fn summary(&self) -> String {
-        format!(
-            "{} action(s): {} succeeded, {} failed",
-            self.total_actions, self.success_count, self.error_count
-        )
+    pub fn merge(&mut self, other: ActionReport) {
+        self.total_actions += other.total_actions;
+        self.success_count += other.success_count;
+        self.error_count += other.error_count;
+        self.messages.extend(other.messages);
     }
+}
 
-    pub fn failures(&self) -> Vec<&str> {
-        self.messages
-            .iter()
-            .filter(|m| m.starts_with("[FAIL]"))
-            .map(|m| m.as_str())
-            .collect()
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProfileMeta {
+    pub name: String,
+    pub created_unix: i64,
+    #[serde(default)]
+    pub host: String,
+    #[serde(default)]
+    pub is_default: bool,
+    #[serde(default)]
+    pub last_saved_unix: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ProfileDocument {
+    pub current: String,
+    pub profiles: Vec<ProfileMeta>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ProfileServiceState {
+    pub name: String,
+    pub start_kind: u32,
+    pub running: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ProfileTaskState {
+    pub full_path: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ProfileStartupState {
+    pub name: String,
+    pub disabled_by_tothboost: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ProfileTweakState {
+    pub id: String,
+    pub applied: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ProfileCapture {
+    pub name: String,
+    pub captured_unix: i64,
+    pub services: Vec<ProfileServiceState>,
+    pub tasks: Vec<ProfileTaskState>,
+    pub startups: Vec<ProfileStartupState>,
+    pub tweaks: Vec<ProfileTweakState>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestorePointItem {
+    #[serde(rename = "SequenceNumber", default)]
+    pub sequence_number: i64,
+    #[serde(rename = "Description", default)]
+    pub description: String,
+    #[serde(rename = "RestorePointType", default)]
+    pub restore_point_type: serde_json::Value,
+    #[serde(rename = "CreationTime", default)]
+    pub creation_time: String,
+}
+
+impl RestorePointItem {
+    pub fn type_label(&self) -> String {
+        match &self.restore_point_type {
+            serde_json::Value::String(s) => s.clone(),
+            other => other.to_string(),
+        }
     }
 }

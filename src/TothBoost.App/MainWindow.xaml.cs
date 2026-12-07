@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -324,6 +325,58 @@ namespace TothBoost.App
                 e.Handled = true;
             }
         }
+
+        private void DataGrid_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Space || sender is not DataGrid grid) return;
+
+            var rows = grid.SelectedItems.OfType<RowBase>()
+                .Where(row => row is not ProcRow { IsProtected: true } and not SvcRow { CanTouch: false })
+                .ToList();
+            if (rows.Count == 0) return;
+
+            var targetState = !rows.All(row => row.IsChecked);
+            foreach (var row in rows) row.IsChecked = targetState;
+            e.Handled = true;
+        }
+
+        private void RowCheckBox_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Space || sender is not CheckBox checkbox || checkbox.DataContext is not RowBase row) return;
+
+            var grid = FindParentDataGrid(checkbox);
+            var selected = grid?.SelectedItems.OfType<RowBase>().ToList() ?? new List<RowBase> { row };
+            var rows = selected
+                .Where(item => item is not ProcRow { IsProtected: true } and not SvcRow { CanTouch: false })
+                .ToList();
+            if (rows.Count == 0) return;
+
+            var targetState = !rows.All(item => item.IsChecked);
+            foreach (var item in rows) item.IsChecked = targetState;
+            e.Handled = true;
+        }
+
+        private static DataGrid? FindParentDataGrid(DependencyObject child)
+        {
+            var parent = VisualTreeHelper.GetParent(child);
+            while (parent != null && parent is not DataGrid)
+            {
+                parent = VisualTreeHelper.GetParent(parent);
+            }
+            return parent as DataGrid;
+        }
+
+        internal void ToggleRowSelectionCheck(DataGrid grid)
+        {
+            var rows = grid.SelectedItems.OfType<RowBase>()
+                .Where(row => row is not ProcRow { IsProtected: true } and not SvcRow { CanTouch: false })
+                .ToList();
+            if (rows.Count == 0) return;
+
+            var targetState = !rows.All(row => row.IsChecked);
+            foreach (var row in rows) row.IsChecked = targetState;
+        }
+
 
         private static ScrollViewer? FindParentScrollViewer(DependencyObject child)
         {
